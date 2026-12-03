@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Icon } from "../Icon";
+import { modalTransition } from "./modal-transition";
 import { lockDocumentScroll } from "./document-scroll-lock";
 
 export function Modal({
@@ -28,12 +29,14 @@ export function Modal({
     const element = dialog.current!;
     const opener = document.activeElement;
     element.showModal();
+    document.dispatchEvent(new Event(modalTransition));
     const unlock = lockScroll ? lockDocumentScroll() : undefined;
     return () => {
       element.close();
       unlock?.();
       if (restoreFocus && opener instanceof HTMLElement && opener.isConnected)
         opener.focus({ preventScroll: true });
+      document.dispatchEvent(new Event(modalTransition));
     };
   }, [lockScroll, restoreFocus]);
   return (

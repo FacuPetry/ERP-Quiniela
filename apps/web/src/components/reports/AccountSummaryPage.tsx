@@ -48,9 +48,6 @@ const columns: TableColumn<AccountSummaryRow>[] = [
     sort: "SaldoNeto",
     render: (r) => money(r.SaldoNeto),
   },
-];
-const extraFields = [
-  ...columns.map((c) => ({ key: c.key, label: c.label, render: c.render })),
   {
     key: "PendienteCobrar",
     label: "Pendiente documental de cobro",
@@ -117,10 +114,6 @@ export function AccountSummaryPage({ onExpired }: { onExpired: () => void }) {
       columns={columns}
       rowKey={(r) => r.Cliente}
       rowLabel={(r) => r.Cliente + " - " + r.ClienteNombre}
-      properties={{
-        title: "Propiedades · Listado de Cuenta corriente pendiente",
-        fields: extraFields,
-      }}
       totals={(data) => ({
         label: "Total general",
         labelKey: "ClienteNombre",
@@ -218,7 +211,7 @@ export function AccountSummaryPage({ onExpired }: { onExpired: () => void }) {
             Un saldo negativo en una cuenta representa un importe a favor. El
             neto es informativo y no compensa automáticamente apuestas con
             premios. Los anticipos y créditos sin aplicar ya reducen el saldo;
-            el pendiente documental se puede consultar en Propiedades.
+            el pendiente documental figura en las columnas del informe.
           </p>
           <p>
             Este informe muestra la situación actual; no reconstruye saldos

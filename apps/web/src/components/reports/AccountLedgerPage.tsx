@@ -71,9 +71,6 @@ const columns: TableColumn<AccountLedgerRow>[] = [
     align: "right",
     render: (r) => money(r.SaldoAcumulado),
   },
-];
-const fields = [
-  ...columns.map((c) => ({ key: c.key, label: c.label, render: c.render })),
   { key: "Cuenta", label: "Cuenta", render: account },
   {
     key: "Naturaleza",
@@ -125,24 +122,30 @@ const fields = [
   {
     key: "Afectaciones",
     label: "Afectaciones relacionadas (informativas)",
-    render: (r: AccountLedgerRow) =>
-      r.Afectaciones.length
-        ? r.Afectaciones.map(
-            (a) =>
-              `${displayDate(a.Fecha)} · ${a.Operacion} → ${a.Documento}: ${money(a.Importe)} · ${a.Vigente ? "Aplicación vigente" : "Sin efecto por anulación"}${a.Estado === "REVERTIDO" ? " (original con contrapartida)" : ""}`,
-          ).join("\n")
-        : "Sin afectaciones relacionadas",
+    render: (r: AccountLedgerRow) => (
+      <span className="report-ledger-related">
+        {r.Afectaciones.length
+          ? r.Afectaciones.map(
+              (a) =>
+                `${displayDate(a.Fecha)} · ${a.Operacion} → ${a.Documento}: ${money(a.Importe)} · ${a.Vigente ? "Aplicación vigente" : "Sin efecto por anulación"}${a.Estado === "REVERTIDO" ? " (original con contrapartida)" : ""}`,
+            ).join("\n")
+          : "Sin afectaciones relacionadas"}
+      </span>
+    ),
   },
   {
     key: "Valores",
     label: "Valores de las operaciones relacionadas (informativos)",
-    render: (r: AccountLedgerRow) =>
-      r.Valores.length
-        ? r.Valores.map(
-            (v) =>
-              `${v.Operacion} · ${v.Tipo === "TRANSFERENCIA" ? "Transferencia" : v.Tipo === "PROPIO" ? "Cheque propio" : "Cheque de terceros"} ${v.Numero} · ${v.CuentaNombre ?? v.BancoNombre} · ${money(v.Importe)} · ${valueStateLabel(v.Estado)}`,
-          ).join("\n")
-        : "Sin cheques ni transferencias relacionados",
+    render: (r: AccountLedgerRow) => (
+      <span className="report-ledger-related">
+        {r.Valores.length
+          ? r.Valores.map(
+              (v) =>
+                `${v.Operacion} · ${v.Tipo === "TRANSFERENCIA" ? "Transferencia" : v.Tipo === "PROPIO" ? "Cheque propio" : "Cheque de terceros"} ${v.Numero} · ${v.CuentaNombre ?? v.BancoNombre} · ${money(v.Importe)} · ${valueStateLabel(v.Estado)}`,
+            ).join("\n")
+          : "Sin cheques ni transferencias relacionados"}
+      </span>
+    ),
   },
 ];
 interface Filters {
@@ -187,7 +190,6 @@ export function AccountLedgerPage({ onExpired }: { onExpired: () => void }) {
       rowLabel={(r) =>
         r.ComprobanteDescripcion + " " + r.NumeroComprobanteTexto
       }
-      properties={{ title: "Propiedades · Movimiento del mayor", fields }}
       kpis={(data) => [
         {
           key: "Debito",
@@ -317,7 +319,7 @@ export function AccountLedgerPage({ onExpired }: { onExpired: () => void }) {
             movimientos.
           </p>
           <p>
-            Afectaciones y valores se consultan desde Propiedades y no vuelven a
+            Afectaciones y valores son informativos y no vuelven a
             sumarse. Los importes de los valores corresponden al medio completo
             de su operación, no a una porción de cada afectación.
           </p>

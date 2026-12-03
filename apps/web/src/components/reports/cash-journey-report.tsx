@@ -63,6 +63,30 @@ const columns: TableColumn<CashJourneyRow>[] = [
     align: "right",
     render: (r) => money(r.SaldoAcumulado),
   },
+  {
+    key: "Modulo",
+    label: "Tipo de movimiento",
+    render: (r) =>
+      r.Modulo === "TESORERIA"
+        ? "Fondos internos de Tesorería"
+        : "Cobros y pagos",
+  },
+  {
+    key: "Estado",
+    label: "Estado",
+    render: (r) =>
+      r.Estado === "REVERTIDO" ? "Revertido" : "Confirmado",
+  },
+  {
+    key: "Original",
+    label: "Operación original de la reversión",
+    render: (r) => r.Original,
+  },
+  {
+    key: "ImporteTotal",
+    label: "Importe total de la operación",
+    render: (r) => amount(r.ImporteTotal),
+  },
 ];
 export const cashJourneySummary = (data: CashJourneyReport) => {
   const o = data.jornada;

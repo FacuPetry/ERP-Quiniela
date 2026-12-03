@@ -8,7 +8,6 @@ import { apiRequest, ApiRequestError } from "../../services/http";
 import { ReferenceSelect } from "../masters/ReferenceSelect";
 import { DropDown } from "../controls";
 import { displayDateTime } from "../controls/date-value";
-import { amount } from "../cash-movement/format";
 import { useActiveCash } from "../cash-movement/ActiveCash";
 import { ReportView, type ReportQuery } from "./ReportView";
 import {
@@ -47,40 +46,6 @@ export function CashJourneyPage({ onExpired }: { onExpired: () => void }) {
           ? "Seleccioná la caja y una jornada de su listado."
           : undefined
       }
-      properties={{
-        title: "Propiedades · Movimiento de jornada",
-        fields: [
-          ...cashJourneyPresentation.columns.map((c) => ({
-            key: c.key,
-            label: c.label,
-            render: c.render,
-          })),
-          {
-            key: "Modulo",
-            label: "Tipo de movimiento",
-            render: (r) =>
-              r.Modulo === "TESORERIA"
-                ? "Fondos internos de Tesorería"
-                : "Cobros y pagos",
-          },
-          {
-            key: "Estado",
-            label: "Estado",
-            render: (r) =>
-              r.Estado === "REVERTIDO" ? "Revertido" : "Confirmado",
-          },
-          {
-            key: "Original",
-            label: "Operación original de la reversión",
-            render: (r) => r.Original,
-          },
-          {
-            key: "ImporteTotal",
-            label: "Importe total de la operación",
-            render: (r) => amount(r.ImporteTotal),
-          },
-        ],
-      }}
       renderFilters={({ value, onChange }) => (
         <>
           <ReferenceSelect

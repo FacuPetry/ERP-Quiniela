@@ -11,7 +11,6 @@ import { amountFormat, formatAmount } from "../controls/amount-value";
 import { displayDate, displayDateTime } from "../controls/date-value";
 import { ReferenceSelect } from "../masters/ReferenceSelect";
 import type { TableColumn } from "../ui/DataTable";
-import type { PropertyField } from "../ui/RecordProperties";
 import { initialDateRange } from "../ui/filter-defaults";
 import { ReportView, type ReportQuery } from "./ReportView";
 
@@ -58,9 +57,6 @@ const columns: TableColumn<DailyCashRow>[] = [
     sort: key,
     render: (r: DailyCashRow) => money(r[key]),
   })),
-];
-const fields: PropertyField<DailyCashRow>[] = [
-  ...columns.map((c) => ({ key: c.key, label: c.label, render: c.render })),
   { key: "Caja", label: "Código de caja", render: (r) => r.Caja },
   {
     key: "UsuarioAperturaNombre",
@@ -151,7 +147,6 @@ export function DailyCashPage({ onExpired }: { onExpired: () => void }) {
       columns={columns}
       rowKey={(r) => r.Clave}
       rowLabel={(r) => `${r.CajaNombre} · ${displayDateTime(r.AperturaEn)}`}
-      properties={{ title: "Propiedades · Jornada de caja", fields }}
       grouping={{
         key: (row) => row.Caja,
         subtotal: (data, key) => {
@@ -253,7 +248,7 @@ export function DailyCashPage({ onExpired }: { onExpired: () => void }) {
             subtotal. Ordenar una columna mantiene los grupos y ordena dentro de
             cada caja. El efectivo teórico es saldo inicial + ingresos − egresos
             de efectivo. Transferencias y cheques no aumentan el efectivo
-            físico; sus importes se consultan en Propiedades.
+            físico; sus importes figuran como otros medios.
           </p>
           <p>
             Se excluyen los anulados. Un original revertido conserva su efecto
