@@ -58,11 +58,6 @@ const columns: TableColumn<ThirdPartyChequeRow>[] = [
     sort: "Importe",
     render: (r) => money(r.Importe),
   },
-  { key: "Librador", label: "Librador", render: (r) => r.Librador },
-  { key: "CuentaLibradora", label: "Cuenta libradora", render: (r) => r.CuentaLibradora },
-  { key: "CuentaNombre", label: "Cuenta de depósito", render: (r) => r.CuentaNombre },
-  { key: "Cliente", label: "Código de cliente", render: (r) => r.Cliente },
-  { key: "Operacion", label: "Operación de recepción", render: (r) => r.Operacion },
 ];
 interface Filters {
   q: string;
