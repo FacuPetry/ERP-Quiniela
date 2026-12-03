@@ -63,7 +63,7 @@ export function createReportStore(pool: Pool) {
         SUM(CASE WHEN a.Cuenta='PAGAR' AND a.Naturaleza='DEUDA' THEN a.Importe-COALESCE(x.Aplicado,0) ELSE 0 END) AS PendientePagar
         FROM CUENTACORRIENTE a JOIN CLIENTE cl ON cl.Codigo=a.Cliente
         LEFT JOIN (SELECT f.CuentaCorriente,SUM(f.Importe) AS Aplicado FROM CAJAMOVIMIENTOAFECTACION f
-          JOIN CAJAMOVIMIENTO m ON m.IDTabla=f.CajaMovimiento WHERE ${reportMovement("m")} GROUP BY f.CuentaCorriente) x ON x.CuentaCorriente=a.IDTabla
+          JOIN CAJAMOVIMIENTO m ON m.IDTabla=f.CajaMovimiento WHERE ${reportMovement("m")} AND f.AnuladoEn IS NULL GROUP BY f.CuentaCorriente) x ON x.CuentaCorriente=a.IDTabla
         WHERE ${filters.join(" AND ")} GROUP BY a.Cliente,cl.Nombre`;
       const balanceFilter = {
         TODOS: "",

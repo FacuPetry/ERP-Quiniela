@@ -315,7 +315,14 @@ test("Migraciones financieras: conservan datos y detienen conversiones ambiguas 
           after,
           table === "CUENTACORRIENTE"
             ? before[index]!.map((row) => ({ ...row, ChequeEvento: null }))
-            : before[index],
+            : table === "CAJAMOVIMIENTOAFECTACION"
+              ? before[index]!.map((row) => ({
+                  ...row,
+                  EsAplicacionAdelanto: 0,
+                  AnuladoEn: null,
+                  AfectacionOriginal: 1,
+                }))
+              : before[index],
           table,
         );
       }

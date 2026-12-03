@@ -31,7 +31,7 @@ La revisión del código encuentra implementado el circuito solicitado. No se id
 ### Límites que debe conocer el usuario
 
 - **Consulta de saldos:** el listado operativo de Cuenta corriente conserva su presentación. La opción Informes → Listado de Cuenta corriente pendiente muestra saldos actuales por cliente. El filtro Tipo de saldo usa el neto (por cobrar menos por pagar): Deudor para positivos, Acreedor para negativos y Todos para incluir también los saldos netos de cero. El informe distingue, en Propiedades, el pendiente documental y los créditos sin aplicar. La consulta histórica a una fecha todavía no está implementada. El nuevo Resumen incorpora el mayor cronológico del saldo vigente.
-- **Anticipos:** se pueden registrar importes a cuenta y consultar su remanente. Todavía no existe una acción general para aplicarlos a documentos futuros o compensar créditos independientes. Para el circuito básico de esta versión, trabajar con medios de pago iguales al total afectado y dejar el importe a cuenta en cero. Esto es una pauta de uso; no se agregó una restricción al sistema. Las compensaciones automáticas de reversión y rechazo tienen un alcance específico.
+- **Anticipos:** desde Afectaciones del cobro o pago confirmado se puede aplicar el remanente a deudas de la misma cuenta del cliente. Una aplicación modifica pendientes documentales y admite deshacerse con motivo. Para anular o revertir el movimiento de origen, primero se deshacen sus aplicaciones vigentes. La compensación general de créditos independientes queda pendiente.
 - **Bancos:** se registran los efectos bancarios de transferencias y eventos de cheque. No existe saldo inicial bancario, control de disponibilidad/descubierto ni conciliación. Los fondos reales se verifican en el banco; no presentar el historial registrado como saldo disponible completo.
 - **Correcciones de Valores:** no hay una acción general para deshacer depósitos, acreditaciones o rechazos. Tampoco se resuelve todavía el rechazo de un cheque endosado. Las restricciones actuales evitan corregir automáticamente una operación con dependencias posteriores.
 - **Cierre:** la diferencia de caja se registra, sin generar un ajuste automático ni cambiar cierres anteriores. No hay traspasos entre cajas ni entre caja y banco.
@@ -81,7 +81,7 @@ Las tablas siguientes reúnen mejoras funcionales y técnicas surgidas durante e
 
 | ID | Pendiente | Estado y criterio para retomarlo |
 |---|---|---|
-| FUN-01 | Aplicar anticipos de cobros/pagos y créditos independientes a documentos posteriores | Pendiente de definición. Evitar nuevos movimientos ficticios de dinero; definir selección, aplicación parcial, compensaciones y correcciones. Adelantar si el cliente comienza a utilizar saldos a favor. |
+| FUN-01 | Aplicar anticipos de cobros/pagos y créditos independientes a documentos posteriores | Implementado para adelantos recibidos y entregados con la migración 0012. La aplicación parcial o total y su deshacer se realizan desde Afectaciones, sin nuevo movimiento de fondos. Sigue pendiente la compensación general de créditos independientes. |
 | FUN-02 | Traspasos entre cajas | Pendiente de definición. Dos contrapartidas vinculadas y atómicas, aperturas válidas, control de efectivo y correcciones trazables. Sin prioridad para el cliente con una sola caja. |
 | FUN-03 | Saldo inicial bancario y movimientos independientes | Pendiente de definición. Definir fecha de corte, ingresos/egresos, ajustes, gastos y comisiones antes de ofrecer saldos completos. |
 | FUN-04 | Disponibilidad bancaria y conciliación | Pendiente de definición. Depende de FUN-03; definir fondos registrados/disponibles, descubierto y tratamiento de instrumentos pendientes. |
@@ -165,7 +165,7 @@ La recomendación toma los datos persistidos ya disponibles: CAJASALDO conserva 
 1. **Cerrar la primera versión con el alcance anterior**, tras la comprobación integral del cliente. Las funcionalidades excluidas quedan registradas, sin exigir completarlas para comenzar a usar los circuitos cubiertos.
 2. **Ajustes estéticos concretos** que surjan del uso, preferentemente pequeños y sobre componentes base. No esperar una interfaz definitivamente terminada para iniciar los informes.
 3. **Conservar INF-09 y PDF/cierre aceptados**, junto con los informes anteriores. Los nuevos informes quedan en pausa; priorizar la aceptación de la copia individual de CLI-01 antes de definir integraciones o automatismos. El corte histórico sigue separado.
-4. **Demás pendientes por necesidad real**, adelantando FUN-01 si empiezan a registrarse anticipos reutilizables y MOD-01/MOD-02 si se necesitan esos casos de cheques. FUN-06 continúa postergado mientras no se utilicen cheques propios.
+4. **Demás pendientes por necesidad real**, incluida la compensación de créditos independientes de FUN-01 y MOD-01/MOD-02 si se necesitan esos casos de cheques. FUN-06 continúa postergado mientras no se utilicen cheques propios.
 
 ## Referencias para verificar la implementación
 

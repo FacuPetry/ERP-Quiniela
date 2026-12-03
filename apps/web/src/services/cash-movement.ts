@@ -1,5 +1,6 @@
 import type {
   CashOptions,
+  Allocation,
   CashReversalPreview,
   CashList,
   CashDetail,
@@ -35,6 +36,26 @@ const headers = (csrf: string, key: string) => ({
   "X-CSRF-Token": csrf,
   "Idempotency-Key": key,
 });
+export const applyCashAdvance = (
+  id: string,
+  Afectaciones: Allocation[],
+  csrf: string,
+  key: string,
+) => apiRequest<CashDetail>(base + "/" + id + "/adelanto/afectaciones", {
+  method: "POST",
+  headers: headers(csrf, key),
+  body: JSON.stringify({ Afectaciones }),
+});
+export const cancelCashAdvance = (
+  id: string,
+  applicationId: string,
+  Motivo: string,
+  csrf: string,
+  key: string,
+) => apiRequest<CashDetail>(
+  base + "/" + id + "/adelanto/afectaciones/" + applicationId + "/anular",
+  { method: "POST", headers: headers(csrf, key), body: JSON.stringify({ Motivo }) },
+);
 export const cashOpen = (
   input: { Caja: string; SaldoInicial: string },
   csrf: string,

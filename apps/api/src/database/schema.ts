@@ -110,7 +110,10 @@ export const cajaMovimientoAfectacion = mysqlTable('CAJAMOVIMIENTOAFECTACION', {
   IDTabla: id(), CajaMovimiento: fk('CajaMovimiento').notNull(),
   CuentaCorriente: fk('CuentaCorriente').notNull(),
   Importe: amount('Importe').notNull(),
-}, t => [uniqueIndex('UQ_AFECTACION_Movimiento_Cuenta').on(t.CajaMovimiento, t.CuentaCorriente),
+  EsAplicacionAdelanto: boolean('EsAplicacionAdelanto').notNull().default(false),
+  AnuladoEn: instant('AnuladoEn'),
+  AfectacionOriginal: int('AfectacionOriginal').generatedAlwaysAs(sql`IF(EsAplicacionAdelanto, NULL, 1)`, { mode: 'stored' }),
+}, t => [uniqueIndex('UQ_AFECTACION_Original').on(t.CajaMovimiento, t.CuentaCorriente, t.AfectacionOriginal),
   foreignKey({ name: 'FK_AFECTACION_CajaMovimiento', columns: [t.CajaMovimiento], foreignColumns: [cajaMovimiento.IDTabla] }),
   foreignKey({ name: 'FK_AFECTACION_CuentaCorriente', columns: [t.CuentaCorriente], foreignColumns: [cuentaCorriente.IDTabla] }),
 ]);

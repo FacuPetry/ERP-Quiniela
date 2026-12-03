@@ -303,7 +303,7 @@ export function createCurrentAccountStore(pool: Pool) {
               "El movimiento cambió. Volvé al listado y abrilo nuevamente.",
             );
           const [applications] = await connection.execute<RowDataPacket[]>(
-            "SELECT IDTabla FROM CAJAMOVIMIENTOAFECTACION WHERE CuentaCorriente = ? LIMIT 1",
+            "SELECT IDTabla FROM CAJAMOVIMIENTOAFECTACION WHERE CuentaCorriente = ? AND AnuladoEn IS NULL LIMIT 1",
             [id],
           );
           if (

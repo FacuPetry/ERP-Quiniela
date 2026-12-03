@@ -12,6 +12,7 @@ import {
   moneyText,
   voucherParts,
   type CashInput,
+  type Allocation,
   type CashDetail,
   type CashRecord,
   type CashList,
@@ -35,6 +36,8 @@ import {
   closing,
   reversal,
   annulment,
+  advanceApplication,
+  advanceCancellation,
 } from "./validation.js";
 import type { z } from "zod";
 type Conn = Pool | PoolConnection;
@@ -50,7 +53,7 @@ const movementScope = (module: CashModule) =>
 const joins =
   " FROM CAJAMOVIMIENTO m LEFT JOIN USUARIO u ON u.IDTabla=m.Usuario LEFT JOIN USUARIO ua ON ua.IDTabla=m.UsuarioAnulacion JOIN COMPROBANTE c ON c.Codigo=m.Comprobante LEFT JOIN CLIENTE cl ON cl.Codigo=m.Cliente LEFT JOIN CAJASALDO cs ON cs.IDTabla=m.CajaSaldo LEFT JOIN CAJA ca ON ca.Codigo=cs.Caja LEFT JOIN CONCEPTO co ON co.Codigo=m.Concepto LEFT JOIN CAJAMOVIMIENTO rev ON rev.CajaMovimientoOrigen=m.IDTabla";
 const projection =
-  "m.*,(SELECT cc.Cuenta FROM CUENTACORRIENTE cc WHERE cc.CajaMovimiento=m.IDTabla LIMIT 1) AS Cuenta,IF(m.CajaMovimientoOrigen IS NULL AND m.Estado='CONFIRMADO',m.ImporteTotal-COALESCE((SELECT SUM(x.Importe) FROM CAJAMOVIMIENTOAFECTACION x WHERE x.CajaMovimiento=m.IDTabla),0),0) AS DisponibleACuenta,c.Descripcion AS ComprobanteDescripcion,cl.Nombre AS ClienteNombre,ca.Nombre AS CajaNombre,cs.Estado AS JornadaEstado,cs.AperturaEn AS JornadaAperturaEn,u.Nombre AS UsuarioNombre,ua.Nombre AS AnuladoPor,co.Descripcion AS ConceptoDescripcion,rev.IDTabla AS RevertidoPor,DATE_FORMAT(m.FechaOrigen,'%Y-%m-%d') AS FechaOrigen";
+  "m.*,(SELECT cc.Cuenta FROM CUENTACORRIENTE cc WHERE cc.CajaMovimiento=m.IDTabla LIMIT 1) AS Cuenta,CAST(IF(m.CajaMovimientoOrigen IS NULL AND rev.IDTabla IS NULL AND m.Estado='CONFIRMADO',m.ImporteTotal-COALESCE((SELECT SUM(x.Importe) FROM CAJAMOVIMIENTOAFECTACION x WHERE x.CajaMovimiento=m.IDTabla AND x.AnuladoEn IS NULL),0),0) AS DECIMAL(18,2)) AS DisponibleACuenta,c.Descripcion AS ComprobanteDescripcion,cl.Nombre AS ClienteNombre,ca.Nombre AS CajaNombre,cs.Estado AS JornadaEstado,cs.AperturaEn AS JornadaAperturaEn,u.Nombre AS UsuarioNombre,ua.Nombre AS AnuladoPor,co.Descripcion AS ConceptoDescripcion,rev.IDTabla AS RevertidoPor,DATE_FORMAT(m.FechaOrigen,'%Y-%m-%d') AS FechaOrigen";
 const numberSQL = (field: string) =>
   `CONVERT(CONCAT(LPAD((${field} DIV 100000000),4,'0'),'-',LPAD(MOD(${field},100000000),8,'0')) USING utf8mb4) COLLATE utf8mb4_unicode_ci`;
 const stringify = (r: RowDataPacket) =>
@@ -127,7 +130,7 @@ async function detail(
     [id],
   );
   const [allocations] = await c.execute<RowDataPacket[]>(
-    "SELECT x.CuentaCorriente,x.Importe,a.Importe AS ImporteOriginal,a.NumeroComprobante,c.Descripcion AS ComprobanteDescripcion,DATE_FORMAT(a.FechaOrigen,'%Y-%m-%d') AS FechaOrigen,a.Importe-COALESCE((SELECT SUM(y.Importe) FROM CAJAMOVIMIENTOAFECTACION y JOIN CAJAMOVIMIENTO pm ON pm.IDTabla=y.CajaMovimiento WHERE y.CuentaCorriente=a.IDTabla AND pm.Estado='CONFIRMADO'),0) AS Pendiente FROM CAJAMOVIMIENTOAFECTACION x JOIN CUENTACORRIENTE a ON a.IDTabla=x.CuentaCorriente JOIN COMPROBANTE c ON c.Codigo=a.Comprobante WHERE x.CajaMovimiento=? ORDER BY x.IDTabla",
+    "SELECT x.CuentaCorriente,x.Importe,IF(x.EsAplicacionAdelanto,x.IDTabla,NULL) AS AplicacionAdelanto,a.Importe AS ImporteOriginal,a.NumeroComprobante,c.Descripcion AS ComprobanteDescripcion,DATE_FORMAT(a.FechaOrigen,'%Y-%m-%d') AS FechaOrigen,a.Importe-COALESCE((SELECT SUM(y.Importe) FROM CAJAMOVIMIENTOAFECTACION y JOIN CAJAMOVIMIENTO pm ON pm.IDTabla=y.CajaMovimiento WHERE y.CuentaCorriente=a.IDTabla AND pm.Estado='CONFIRMADO' AND y.AnuladoEn IS NULL),0) AS Pendiente FROM CAJAMOVIMIENTOAFECTACION x JOIN CUENTACORRIENTE a ON a.IDTabla=x.CuentaCorriente JOIN COMPROBANTE c ON c.Codigo=a.Comprobante WHERE x.CajaMovimiento=? AND x.AnuladoEn IS NULL ORDER BY x.IDTabla",
     [id],
   );
   const version = createHash("sha256")
@@ -168,8 +171,11 @@ async function detail(
     valores: [...transfers, ...cheques].map(
       stringify,
     ) as unknown as ValueDetail[],
-    afectaciones: allocations.map((a) => ({
-      ...stringify(a),
+    afectaciones: allocations.map(({ AplicacionAdelanto, ...a }) => ({
+      ...stringify(a as RowDataPacket),
+      ...(AplicacionAdelanto != null
+        ? { AplicacionAdelanto: String(AplicacionAdelanto) }
+        : {}),
       NumeroComprobanteTexto: formatVoucher(
         a.NumeroComprobante == null ? null : String(a.NumeroComprobante),
       ),
@@ -205,10 +211,75 @@ async function opening(c: PoolConnection, id: string) {
 }
 async function used(c: Conn, id: string) {
   const [r] = await c.execute<RowDataPacket[]>(
-    "SELECT COALESCE(SUM(x.Importe),0) AS total FROM CAJAMOVIMIENTOAFECTACION x JOIN CAJAMOVIMIENTO m ON m.IDTabla=x.CajaMovimiento WHERE x.CuentaCorriente=? AND m.Estado='CONFIRMADO'",
+    "SELECT COALESCE(SUM(x.Importe),0) AS total FROM CAJAMOVIMIENTOAFECTACION x JOIN CAJAMOVIMIENTO m ON m.IDTabla=x.CajaMovimiento WHERE x.CuentaCorriente=? AND m.Estado='CONFIRMADO' AND x.AnuladoEn IS NULL",
     [id],
   );
   return moneyUnits(String(r[0]!.total));
+}
+async function validateAllocations(
+  c: PoolConnection,
+  allocations: readonly Allocation[],
+  client: string,
+  account: string,
+) {
+  const ids = allocations.map((a) => a.CuentaCorriente).sort(
+    (a, b) => (BigInt(a) < BigInt(b) ? -1 : 1),
+  );
+  if (ids.length) {
+    const [r] = await c.execute<RowDataPacket[]>(
+      `SELECT * FROM CUENTACORRIENTE WHERE IDTabla IN (${ids.map(() => "?").join(",")}) ORDER BY IDTabla FOR UPDATE`,
+      ids,
+    );
+    for (const a of allocations) {
+      const debt = r.find(
+        (d) => String(d.IDTabla) === a.CuentaCorriente,
+      );
+      if (
+        !debt ||
+        debt.Cliente !== client ||
+        debt.Cuenta !== account ||
+        debt.Naturaleza !== "DEUDA" ||
+        debt.Estado !== "CONFIRMADO"
+      )
+        fail(
+          "Una afectación no corresponde al cliente y cuenta seleccionados.",
+        );
+      if (
+        moneyUnits(a.Importe) >
+        moneyUnits(String(debt.Importe)) -
+          (await used(c, a.CuentaCorriente))
+      )
+        fail(
+          "Cambió el saldo pendiente de un documento. Revisá las afectaciones.",
+        );
+    }
+  }
+}
+async function advanceSource(c: Conn, id: string, lock = false) {
+  validId(id);
+  if (lock) {
+    await c.execute(
+      "SELECT IDTabla FROM CAJAMOVIMIENTO WHERE IDTabla=? FOR UPDATE",
+      [id],
+    );
+  }
+  const source = await detail(c, id, "COBROSPAGOS");
+  const r = source.registro;
+  if (
+    r.Estado !== "CONFIRMADO" ||
+    r.CajaMovimientoOrigen ||
+    !r.Cliente ||
+    !((r.Cuenta === "COBRAR" && r.Sentido === "INGRESO") ||
+      (r.Cuenta === "PAGAR" && r.Sentido === "EGRESO")) ||
+    moneyUnits(r.ImporteACuenta) <= 0n
+  )
+    fail("Seleccioná un cobro o pago vigente con adelanto.");
+  const [credits] = await c.execute<RowDataPacket[]>(
+    "SELECT IDTabla FROM CUENTACORRIENTE WHERE CajaMovimiento=? AND Cliente=? AND Cuenta=? AND Naturaleza='CREDITO' AND Estado='CONFIRMADO' AND Importe=?",
+    [id, r.Cliente, r.Cuenta, r.ImporteTotal],
+  );
+  if (!credits[0]) fail("El crédito relacionado requiere revisión.");
+  return { ...source, Cliente: r.Cliente, Cuenta: r.Cuenta };
 }
 async function canonical(pool: Pool, code: string) {
   const [r] = await pool.execute<RowDataPacket[]>(
@@ -458,6 +529,77 @@ export function createCashMovementStore(
       validId(id);
       return movementDetail(pool, id);
     },
+    async applyAdvance(
+      id: string,
+      input: z.infer<typeof advanceApplication>,
+      user: string,
+      key: string,
+    ) {
+      return tx(user, "CAJA_APLICAR_ADELANTO", key, { id, input }, async (c) => {
+        const source = await advanceSource(c, id, true);
+        const total = input.Afectaciones.reduce(
+          (sum, a) => sum + moneyUnits(a.Importe), 0n,
+        );
+        if (total > moneyUnits(source.registro.DisponibleACuenta))
+          fail(
+            "Las afectaciones superan el adelanto disponible. Volvé a consultar el movimiento.",
+          );
+        await validateAllocations(
+          c, input.Afectaciones, source.Cliente, source.Cuenta,
+        );
+        const now = new Date();
+        for (const a of input.Afectaciones) {
+          await c.execute(
+            "INSERT INTO CAJAMOVIMIENTOAFECTACION (CajaMovimiento,CuentaCorriente,Importe,CreadoEn,Usuario,EsAplicacionAdelanto) VALUES (?,?,?,?,?,1)",
+            [id, a.CuentaCorriente, a.Importe, now, user],
+          );
+          await audit(
+            c, user, "APLICAR_ADELANTO", "CAJAMOVIMIENTOAFECTACION",
+            await lastId(c), { CajaMovimiento: id, ...a },
+          );
+        }
+        return movementDetail(c, id);
+      });
+    },
+    async cancelAdvance(
+      id: string,
+      applicationId: string,
+      input: z.infer<typeof advanceCancellation>,
+      user: string,
+      key: string,
+    ) {
+      validId(applicationId);
+      return tx(
+        user,
+        "CAJA_DESHACER_ADELANTO",
+        key,
+        { id, applicationId, input },
+        async (c) => {
+          await advanceSource(c, id, true);
+          const [rows] = await c.execute<RowDataPacket[]>(
+            "SELECT CuentaCorriente,Importe FROM CAJAMOVIMIENTOAFECTACION WHERE IDTabla=? AND CajaMovimiento=? AND EsAplicacionAdelanto=1 AND AnuladoEn IS NULL",
+            [applicationId, id],
+          );
+          const application = rows[0];
+          if (!application)
+            fail("La aplicación ya no está vigente o no corresponde al movimiento.");
+          await c.execute(
+            "SELECT IDTabla FROM CUENTACORRIENTE WHERE IDTabla=? FOR UPDATE",
+            [String(application.CuentaCorriente)],
+          );
+          await c.execute(
+            "UPDATE CAJAMOVIMIENTOAFECTACION SET AnuladoEn=? WHERE IDTabla=?",
+            [new Date(), applicationId],
+          );
+          await audit(
+            c, user, "DESHACER_ADELANTO", "CAJAMOVIMIENTOAFECTACION",
+            applicationId, { CajaMovimiento: id, ...stringify(application) },
+            input.Motivo,
+          );
+          return movementDetail(c, id);
+        },
+      );
+    },
     async pending(q: z.infer<typeof pendingQuery>): Promise<PendingList> {
       const order = listOrder(
         q,
@@ -469,15 +611,24 @@ export function createCashMovementStore(
         },
         "a.IDTabla",
       );
-      const [v] = await pool.execute<RowDataPacket[]>(
-        "SELECT c.Cuenta FROM COMPROBANTE c WHERE c.Codigo=? AND " + eligible,
-        [q.Comprobante],
-      );
-      if (!v[0])
-        fail("Seleccioná un comprobante de cobro o pago compatible.", 400);
+      let account: string;
+      let client = q.Cliente;
+      if (q.OrigenAdelanto) {
+        const source = await advanceSource(pool, q.OrigenAdelanto);
+        account = source.Cuenta;
+        client = source.Cliente;
+      } else {
+        const [v] = await pool.execute<RowDataPacket[]>(
+          "SELECT c.Cuenta FROM COMPROBANTE c WHERE c.Codigo=? AND " + eligible,
+          [q.Comprobante],
+        );
+        if (!v[0])
+          fail("Seleccioná un comprobante de cobro o pago compatible.", 400);
+        account = String(v[0].Cuenta);
+      }
       const from =
-        " FROM CUENTACORRIENTE a JOIN COMPROBANTE c ON c.Codigo=a.Comprobante LEFT JOIN (SELECT x.CuentaCorriente,SUM(x.Importe) AS Aplicado FROM CAJAMOVIMIENTOAFECTACION x JOIN CAJAMOVIMIENTO m ON m.IDTabla=x.CajaMovimiento WHERE m.Estado='CONFIRMADO' GROUP BY x.CuentaCorriente) x ON x.CuentaCorriente=a.IDTabla WHERE a.Cliente=? AND a.Cuenta=? AND a.Naturaleza='DEUDA' AND a.Estado='CONFIRMADO' AND a.Importe-COALESCE(x.Aplicado,0)>0";
-      const p: (string | number)[] = [q.Cliente, String(v[0].Cuenta)];
+        " FROM CUENTACORRIENTE a JOIN COMPROBANTE c ON c.Codigo=a.Comprobante LEFT JOIN (SELECT x.CuentaCorriente,SUM(x.Importe) AS Aplicado FROM CAJAMOVIMIENTOAFECTACION x JOIN CAJAMOVIMIENTO m ON m.IDTabla=x.CajaMovimiento WHERE m.Estado='CONFIRMADO' AND x.AnuladoEn IS NULL GROUP BY x.CuentaCorriente) x ON x.CuentaCorriente=a.IDTabla WHERE a.Cliente=? AND a.Cuenta=? AND a.Naturaleza='DEUDA' AND a.Estado='CONFIRMADO' AND a.Importe-COALESCE(x.Aplicado,0)>0";
+      const p: (string | number)[] = [client, account];
       let filter = q.q
         ? ` AND (c.Descripcion LIKE ? ESCAPE '!' OR ${numberSQL("a.NumeroComprobante")} LIKE ? ESCAPE '!')`
         : "";
@@ -734,38 +885,9 @@ export function createCashMovementStore(
             });
             return after;
           }
-          const ids = input.Afectaciones.map((a) => a.CuentaCorriente).sort(
-            (a, b) => (BigInt(a) < BigInt(b) ? -1 : 1),
+          await validateAllocations(
+            c, input.Afectaciones, client, voucher.Cuenta,
           );
-          if (ids.length) {
-            const [r] = await c.execute<RowDataPacket[]>(
-              `SELECT * FROM CUENTACORRIENTE WHERE IDTabla IN (${ids.map(() => "?").join(",")}) ORDER BY IDTabla FOR UPDATE`,
-              ids,
-            );
-            for (const a of input.Afectaciones) {
-              const debt = r.find(
-                (d) => String(d.IDTabla) === a.CuentaCorriente,
-              );
-              if (
-                !debt ||
-                debt.Cliente !== client ||
-                debt.Cuenta !== voucher.Cuenta ||
-                debt.Naturaleza !== "DEUDA" ||
-                debt.Estado !== "CONFIRMADO"
-              )
-                fail(
-                  "Una afectación no corresponde al cliente y cuenta seleccionados.",
-                );
-              if (
-                moneyUnits(a.Importe) >
-                moneyUnits(String(debt.Importe)) -
-                  (await used(c, a.CuentaCorriente))
-              )
-                fail(
-                  "Cambió el saldo pendiente de un documento. Revisá las afectaciones.",
-                );
-            }
-          }
           let total = moneyUnits(input.ImporteEfectivo);
           const existing = new Map<string, RowDataPacket>();
           const identities = new Set<string>();
@@ -1005,6 +1127,8 @@ export function createCashMovementStore(
             fail(
               "Para anular, seleccioná la misma apertura de caja del movimiento original.",
             );
+          if (before.afectaciones.some((a) => a.AplicacionAdelanto))
+            fail("Deshacé las aplicaciones de adelanto antes de anular el movimiento.");
           let creditId: string | null = null;
           if (treasury) ensureInternalCash(before);
           else {
@@ -1238,6 +1362,8 @@ export function createCashMovementStore(
             original.registro.Estado !== "CONFIRMADO"
           )
             fail("El movimiento cambió o ya tiene una reversión.");
+          if (original.afectaciones.some((a) => a.AplicacionAdelanto))
+            fail("Deshacé las aplicaciones de adelanto antes de revertir el movimiento.");
           const r = original.registro;
           const [source] = await c.execute<RowDataPacket[]>(
             "SELECT Estado FROM CAJASALDO WHERE IDTabla=? FOR UPDATE",

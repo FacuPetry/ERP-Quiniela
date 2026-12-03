@@ -23,8 +23,12 @@ try {
       console.error('Falta aplicar la migración que elimina el historial de numeradores. Ejecutar db:migrate:prod con la aplicación detenida.');
       process.exitCode = 1;
     }
-    const [columns] = await connection.query<RowDataPacket[]>("SELECT TABLE_NAME AS tabla, COLUMN_NAME AS campo FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('CUENTACORRIENTE','CAJAMOVIMIENTO','NUMERACION','COMPROBANTE','USUARIO')");
+    const [columns] = await connection.query<RowDataPacket[]>("SELECT TABLE_NAME AS tabla, COLUMN_NAME AS campo FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('CUENTACORRIENTE','CAJAMOVIMIENTO','NUMERACION','COMPROBANTE','USUARIO','CAJAMOVIMIENTOAFECTACION')");
     const has = (table: string, field: string) => columns.some(row => row.tabla === table && row.campo === field);
+    if (!has('CAJAMOVIMIENTOAFECTACION', 'AfectacionOriginal')) {
+      console.error('Falta aplicar la migración 0012 de adelantos. Ejecutar db:migrate:prod con la aplicación detenida.');
+      process.exitCode = 1;
+    }
     if (!has('USUARIO', 'MensajeSaldoPlantilla')) {
       console.error('Falta aplicar la migración 0010 de mensajes personalizados. Ejecutar db:migrate:prod con la aplicación detenida.');
       process.exitCode = 1;
