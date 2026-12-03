@@ -32,7 +32,12 @@ import { DataTable } from "../ui/DataTable";
 import { Modal } from "../ui/Modal";
 import { FormToolbarActions } from "../ui/FormToolbarActions";
 import { useInitialFieldFocus } from "../ui/useInitialFieldFocus";
-import { cashOptions, cashSave } from "../../services/cash-movement";
+import {
+  applyCashAdvance,
+  cancelCashAdvance,
+  cashOptions,
+  cashSave,
+} from "../../services/cash-movement";
 import { ApiRequestError } from "../../services/http";
 import { AllocationPicker } from "./AllocationPicker";
 import { ValueEditor, PortfolioPicker, type DraftValue } from "./Values";
@@ -52,6 +57,7 @@ export function CashForm({
   canWrite,
   onClose,
   onSaved,
+  onAdvanceChanged,
   onExpired,
   onCorrection,
   onRelated,
@@ -61,6 +67,7 @@ export function CashForm({
   canWrite: boolean;
   onClose: () => void;
   onSaved: () => void;
+  onAdvanceChanged?: (detail: CashDetail) => void;
   onExpired: () => void;
   onCorrection?: (d: CashDetail) => void;
   onRelated: (id: string) => void;
@@ -85,9 +92,7 @@ export function CashForm({
     Observacion: old?.Observacion ?? null,
   }));
   const [client, setClient] = useState<MasterRecord | null>(null),
-    [allocations, setAllocations] = useState<AllocationDetail[]>(
-      detail?.afectaciones ?? [],
-    ),
+    [draftAllocations, setAllocations] = useState<AllocationDetail[]>([]),
     [values, setValues] = useState<DraftValue[]>([]),
     [options, setOptions] = useState(emptyOptions),
     [loading, setLoading] = useState(!old),
@@ -95,6 +100,9 @@ export function CashForm({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [picker, setPicker] = useState(false),
+    [undoAdvance, setUndoAdvance] = useState<string | null>(null),
+    [undoReason, setUndoReason] = useState(""),
+    [advanceError, setAdvanceError] = useState(""),
     [portfolio, setPortfolio] = useState(false),
     [editor, setEditor] = useState<number | null>(null),
     [selectedAllocation, setSelectedAllocation] = useState<string | null>(null),
@@ -102,6 +110,48 @@ export function CashForm({
     [changePending, setChangePending] = useState<null | (() => void)>(null),
     [clientRevision, setClientRevision] = useState(0),
     [consultingCheque, setConsultingCheque] = useState<string | null>(null);
+  const allocations = detail?.afectaciones ?? draftAllocations;
+  const originalAdvance =
+    old?.Estado === "CONFIRMADO" &&
+    !old.CajaMovimientoOrigen &&
+    moneyUnits(old.ImporteACuenta) > 0n;
+  const canApplyAdvance =
+    canWrite && originalAdvance && moneyUnits(old.DisponibleACuenta) > 0n;
+  const allocationKey = (a: AllocationDetail) =>
+    a.AplicacionAdelanto ? "adelanto-" + a.AplicacionAdelanto : a.CuentaCorriente;
+  const selectedApplication = allocations.find(
+    (a) => allocationKey(a) === selectedAllocation,
+  )?.AplicacionAdelanto;
+  function advanceKey(payload: unknown) {
+    const body = JSON.stringify(payload);
+    if (retry.current.body !== body)
+      retry.current = { body, key: crypto.randomUUID() };
+    return retry.current.key;
+  }
+  async function undoApplication() {
+    if (!old || !undoAdvance || !undoReason.trim() || busy) return;
+    setBusy(true);
+    setAdvanceError("");
+    try {
+      const key = advanceKey(["deshacer", undoAdvance, undoReason.trim()]);
+      const updated = await cancelCashAdvance(
+        old.IDTabla,
+        undoAdvance,
+        undoReason.trim(),
+        csrf,
+        key,
+      );
+      retry.current = { body: "", key: "" };
+      setUndoAdvance(null);
+      setSelectedAllocation(null);
+      onAdvanceChanged?.(updated);
+    } catch (e) {
+      if (e instanceof ApiRequestError && e.status === 401) onExpired();
+      else setAdvanceError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   useEffect(() => {
     if (old) return;
     const request = new AbortController();
@@ -546,6 +596,14 @@ export function CashForm({
                 title: "Afectaciones",
                 content: (
                   <>
+                    {old && moneyUnits(old.ImporteACuenta) > 0n && (
+                      <p className="muted small">
+                        {old.Sentido === "INGRESO"
+                          ? "Adelanto recibido disponible"
+                          : "Anticipo entregado disponible"}
+                        {": "}{amount(old.DisponibleACuenta)}
+                      </p>
+                    )}
                     <DataTable
                       toolbar={(actions) => (
                         <div className="cash-section-toolbar">
@@ -566,20 +624,30 @@ export function CashForm({
                               );
                               setSelectedAllocation(null);
                             }}
-                            endActions={
-                              old
-                                ? []
-                                : [
-                                    {
-                                      key: "affect",
-                                      label: "Afectar",
-                                      icon: "plus",
-                                      showLabel: true,
-                                      disabled: !client || !voucher,
-                                      onClick: () => setPicker(true),
+                            endActions={[
+                              ...(!old || canApplyAdvance
+                                ? [{
+                                    key: "affect",
+                                    label: "Afectar",
+                                    icon: "plus" as const,
+                                    showLabel: true,
+                                    disabled: !old && (!client || !voucher),
+                                    onClick: () => setPicker(true),
+                                  }]
+                                : []),
+                              ...(canWrite && originalAdvance && selectedApplication
+                                ? [{
+                                    key: "undo-advance",
+                                    label: "Deshacer aplicación de adelanto",
+                                    icon: "trash" as const,
+                                    onClick: () => {
+                                      setUndoReason("");
+                                      setAdvanceError("");
+                                      setUndoAdvance(selectedApplication);
                                     },
-                                  ]
-                            }
+                                  }]
+                                : []),
+                            ]}
                           />
                         </div>
                       )}
@@ -619,7 +687,7 @@ export function CashForm({
                       }}
                       caption="Afectaciones del movimiento"
                       rows={allocations}
-                      rowKey={(a) => a.CuentaCorriente}
+                      rowKey={allocationKey}
                       rowLabel={(a) => a.NumeroComprobanteTexto}
                       loading={false}
                       selectedKey={selectedAllocation}
@@ -654,7 +722,9 @@ export function CashForm({
                           key: "amount",
                           sort: { value: (a) => a.Importe, type: "number" },
                           label: "Importe afectado",
-                          render: (a) => amount(a.Importe),
+                          render: (a) => a.AplicacionAdelanto
+                            ? amount(a.Importe) + " · Adelanto"
+                            : amount(a.Importe),
                         },
                       ]}
                     />
@@ -936,18 +1006,74 @@ export function CashForm({
           />
         </fieldset>
       </form>
-      {picker && client && voucher && (
+      {picker && (old?.Cliente || (client && voucher)) && (
         <AllocationPicker
-          client={String(client.Codigo)}
-          voucher={voucher.Codigo}
-          initial={allocations}
+          client={old?.Cliente ?? String(client?.Codigo)}
+          voucher={old?.Comprobante ?? voucher!.Codigo}
+          {...(old
+            ? { advance: { id: old.IDTabla, available: old.DisponibleACuenta } }
+            : { initial: allocations })}
           onClose={() => setPicker(false)}
           onExpired={onExpired}
-          onConfirm={(rows) => {
-            setAllocations((current) => [...current, ...rows]);
+          onConfirm={async (rows) => {
+            if (old) {
+              const Afectaciones = rows.map(({ CuentaCorriente, Importe }) => ({
+                CuentaCorriente,
+                Importe,
+              }));
+              const key = advanceKey(["aplicar", old.IDTabla, Afectaciones]);
+              const updated = await applyCashAdvance(
+                old.IDTabla, Afectaciones, csrf, key,
+              );
+              retry.current = { body: "", key: "" };
+              onAdvanceChanged?.(updated);
+            } else setAllocations((current) => [...current, ...rows]);
             setPicker(false);
           }}
         />
+      )}
+      {undoAdvance && (
+        <Modal
+          title="Deshacer aplicación de adelanto"
+          busy={busy}
+          onClose={() => setUndoAdvance(null)}
+          restoreFocus
+        >
+          <div className="modal-body">
+            <p>
+              El importe vuelve a quedar disponible en el adelanto y se reabre
+              el pendiente del documento por ese importe.
+            </p>
+            <TextArea
+              label="Motivo"
+              value={undoReason}
+              onValueChange={setUndoReason}
+              maxLength={500}
+              disabled={busy}
+            />
+            {advanceError && (
+              <p className="notice error" role="alert">{advanceError}</p>
+            )}
+          </div>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={() => setUndoAdvance(null)}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              className="button primary"
+              disabled={busy || !undoReason.trim()}
+              onClick={() => void undoApplication()}
+            >
+              Deshacer aplicación
+            </button>
+          </div>
+        </Modal>
       )}
       {portfolio && (
         <PortfolioPicker

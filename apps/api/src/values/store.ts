@@ -237,7 +237,7 @@ export function createValuesStore(pool: Pool) {
           const [events] = await c.execute<RowDataPacket[]>(
             `SELECT e.IDTabla,e.Tipo,DATE_FORMAT(e.Fecha,'%Y-%m-%d') AS Fecha,e.CreadoEn AS RegistradoEn,u.Nombre AS UsuarioNombre,bc.Nombre AS CuentaNombre,e.Observacion,e.CajaMovimiento,bm.Sentido AS SentidoBancario,bm.Importe AS ImporteBancario,DATE_FORMAT(bm.Fecha,'%Y-%m-%d') AS FechaBancaria,
               cc.IDTabla AS CuentaCorriente,vc.Descripcion AS ComprobanteDeuda,cc.NumeroComprobante AS NumeroDeuda,cc.Importe AS ImporteDeuda,
-              (SELECT COALESCE(SUM(a.Importe),0) FROM CAJAMOVIMIENTOAFECTACION a WHERE a.CuentaCorriente=cc.IDTabla AND a.CajaMovimiento=(SELECT r.CajaMovimiento FROM CHEQUEEVENTO r WHERE r.Cheque=e.Cheque AND r.Tipo='RECEPCION' ORDER BY r.IDTabla LIMIT 1)) AS CompensadoACuenta
+              (SELECT COALESCE(SUM(a.Importe),0) FROM CAJAMOVIMIENTOAFECTACION a WHERE a.CuentaCorriente=cc.IDTabla AND a.EsAplicacionAdelanto=0 AND a.CajaMovimiento=(SELECT r.CajaMovimiento FROM CHEQUEEVENTO r WHERE r.Cheque=e.Cheque AND r.Tipo='RECEPCION' ORDER BY r.IDTabla LIMIT 1)) AS CompensadoACuenta
             FROM CHEQUEEVENTO e JOIN USUARIO u ON u.IDTabla=e.Usuario LEFT JOIN BANCOCUENTA bc ON bc.Codigo=e.BancoCuenta
             LEFT JOIN BANCOMOVIMIENTO bm ON bm.ChequeEvento=e.IDTabla
             LEFT JOIN CUENTACORRIENTE cc ON cc.ChequeEvento=e.IDTabla LEFT JOIN COMPROBANTE vc ON vc.Codigo=cc.Comprobante

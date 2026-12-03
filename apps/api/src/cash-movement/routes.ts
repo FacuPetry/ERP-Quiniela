@@ -17,6 +17,8 @@ import { MasterRequestError } from "../masters/validation.js";
 import type { CashMovementStore } from "./store.js";
 import {
   creation,
+  advanceApplication,
+  advanceCancellation,
   id as openingId,
   treasuryCreation,
   query,
@@ -76,6 +78,25 @@ export function cashMovementRouter(
   if (module === "COBROSPAGOS") {
     r.get("/pendientes", async (req, res) => {
       res.json(await store.pending(parse(pendingQuery, req.query)));
+    });
+    r.post("/:id/adelanto/afectaciones", ...requireMasterWrite, async (req, res) => {
+      const result = await store.applyAdvance(
+        String(req.params.id),
+        parse(advanceApplication, req.body),
+        user(res),
+        key(req),
+      );
+      res.set("ETag", '"' + result.version + '"').json(result);
+    });
+    r.post("/:id/adelanto/afectaciones/:applicationId/anular", ...requireMasterWrite, async (req, res) => {
+      const result = await store.cancelAdvance(
+        String(req.params.id),
+        String(req.params.applicationId),
+        parse(advanceCancellation, req.body),
+        user(res),
+        key(req),
+      );
+      res.set("ETag", '"' + result.version + '"').json(result);
     });
     r.get("/cheques/:id", async (req, res) => {
       res.json(await store.cheque(String(req.params.id)));

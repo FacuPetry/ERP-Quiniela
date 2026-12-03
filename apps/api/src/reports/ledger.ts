@@ -9,6 +9,9 @@ import {
 import { MasterRequestError } from "../masters/validation.js";
 import type { LedgerQuery } from "./validation.js";
 import { reportMovement } from "./policy.js";
+const businessDay = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Argentina/Buenos_Aires",
+});
 const operation = (description: unknown, number: unknown) =>
   description
     ? `${String(description)} · ${formatVoucher(number == null ? null : String(number))}`
@@ -68,12 +71,13 @@ async function associations(c: PoolConnection, rows: RowDataPacket[]) {
   dc.Descripcion AS DocumentoDescripcion,d.NumeroComprobante AS DocumentoNumero,
   mc.Descripcion AS OperacionDescripcion,m.NumeroComprobante AS OperacionNumero,
   DATE_FORMAT(m.FechaOrigen,'%Y-%m-%d') AS Fecha,m.Estado,
+  IF(f.EsAplicacionAdelanto,f.CreadoEn,NULL) AS AplicadoEn,
   rev.IDTabla AS RevertidoPor
   FROM CAJAMOVIMIENTOAFECTACION f JOIN CUENTACORRIENTE d ON d.IDTabla=f.CuentaCorriente
   JOIN COMPROBANTE dc ON dc.Codigo=d.Comprobante JOIN CAJAMOVIMIENTO m ON m.IDTabla=f.CajaMovimiento
   JOIN COMPROBANTE mc ON mc.Codigo=m.Comprobante
   LEFT JOIN CAJAMOVIMIENTO rev ON rev.CajaMovimientoOrigen=m.IDTabla AND rev.Estado='CONFIRMADO'
-  WHERE ${reportMovement("m")} AND ${reportMovement("d")} AND (f.CuentaCorriente IN (${placeholders(ids)})${cashIds.length ? ` OR f.CajaMovimiento IN (${placeholders(cashIds)})` : ""}) ORDER BY f.IDTabla`,
+  WHERE ${reportMovement("m")} AND ${reportMovement("d")} AND f.AnuladoEn IS NULL AND (f.CuentaCorriente IN (${placeholders(ids)})${cashIds.length ? ` OR f.CajaMovimiento IN (${placeholders(cashIds)})` : ""}) ORDER BY f.IDTabla`,
     [...ids, ...cashIds],
   );
   const allocations: AccountLedgerAllocation[] = links.map((r) => ({
@@ -82,7 +86,7 @@ async function associations(c: PoolConnection, rows: RowDataPacket[]) {
     Importe: String(r.Importe),
     Documento: operation(r.DocumentoDescripcion, r.DocumentoNumero)!,
     Operacion: operation(r.OperacionDescripcion, r.OperacionNumero)!,
-    Fecha: String(r.Fecha),
+    Fecha: r.AplicadoEn ? businessDay.format(new Date(r.AplicadoEn)) : String(r.Fecha),
     Estado:
       r.Estado === "ANULADO"
         ? "ANULADO"

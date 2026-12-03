@@ -15,18 +15,21 @@ import { AmountBox, TextBox } from "../controls";
 import { pendingList } from "../../services/cash-movement";
 import { ApiRequestError } from "../../services/http";
 import { amount, message } from "./format";
+const noAllocations: AllocationDetail[] = [];
 export function AllocationPicker({
   client,
   voucher,
-  initial,
+  initial = noAllocations,
+  advance,
   onConfirm,
   onClose,
   onExpired,
 }: {
   client: string;
   voucher: string;
-  initial: AllocationDetail[];
-  onConfirm: (rows: AllocationDetail[]) => void;
+  initial?: AllocationDetail[];
+  advance?: { id: string; available: string };
+  onConfirm: (rows: AllocationDetail[]) => void | Promise<void>;
   onClose: () => void;
   onExpired: () => void;
 }) {
@@ -39,6 +42,7 @@ export function AllocationPicker({
     [q, setQ] = useState(""),
     [search, setSearch] = useState(""),
     [revision, setRevision] = useState(0),
+    [saving, setSaving] = useState(false),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
   const sorting = useListSorting(setPage);
@@ -50,6 +54,7 @@ export function AllocationPicker({
       {
         ...sorting.query,
         Cliente: client,
+        ...(advance ? { OrigenAdelanto: advance.id } : {}),
         Comprobante: voucher,
         q: search,
         pagina: String(page),
@@ -87,6 +92,7 @@ export function AllocationPicker({
     return () => request.abort();
   }, [
     client,
+    advance?.id,
     voucher,
     initial,
     search,
@@ -117,11 +123,21 @@ export function AllocationPicker({
       return next;
     });
   }
-  function confirm() {
+  const chosen = Object.values(selected);
+  const applied = chosen.reduce((sum, a) => {
+    try {
+      return sum + moneyUnits(a.Importe);
+    } catch {
+      return sum;
+    }
+  }, 0n);
+  async function confirm() {
+    if (saving) return;
+    setError("");
     try {
       if (initial.length + Object.keys(selected).length > 100)
         throw new Error("Se permiten hasta 100 afectaciones por movimiento.");
-      for (const a of Object.values(selected))
+      for (const a of chosen)
         if (
           moneyUnits(a.Importe) <= 0n ||
           moneyUnits(a.Importe) > moneyUnits(a.Pendiente)
@@ -129,9 +145,15 @@ export function AllocationPicker({
           throw new Error(
             "El importe a afectar debe ser mayor que cero y no superar el pendiente.",
           );
-      onConfirm(Object.values(selected));
+      if (advance && (applied <= 0n || applied > moneyUnits(advance.available)))
+        throw new Error("Seleccioná un importe dentro del adelanto disponible.");
+      setSaving(true);
+      await onConfirm(chosen);
     } catch (e) {
-      setError(message(e));
+      if (e instanceof ApiRequestError && e.status === 401) onExpired();
+      else setError(message(e));
+    } finally {
+      setSaving(false);
     }
   }
   return (
@@ -140,24 +162,30 @@ export function AllocationPicker({
       size="lg"
       title="Pendientes de Cuenta corriente"
       onClose={onClose}
+      busy={saving}
       footer={
         <FormToolbarActions
           closeAction={
-            <button className="button secondary" onClick={onClose}>
+            <button className="button secondary" disabled={saving} onClick={onClose}>
               Cancelar
             </button>
           }
         >
           <button
             className="button primary"
-            disabled={loading}
-            onClick={confirm}
+            disabled={loading || saving || Boolean(advance && !chosen.length)}
+            onClick={() => void confirm()}
           >
             Confirmar afectaciones
           </button>
         </FormToolbarActions>
       }
     >
+      {advance && (
+        <p className="muted small">
+          Adelanto disponible: {amount(advance.available)} · A aplicar: {amount(moneyText(applied))}
+        </p>
+      )}
       <form
         className="cash-search"
         onSubmit={(e) => {
@@ -167,8 +195,8 @@ export function AllocationPicker({
           setRevision((n) => n + 1);
         }}
       >
-        <TextBox label="Búsqueda" value={q} onValueChange={setQ} />
-        <button className="button secondary">Buscar</button>
+        <TextBox label="Búsqueda" value={q} onValueChange={setQ} disabled={saving} />
+        <button className="button secondary" disabled={saving}>Buscar</button>
       </form>
       {error && (
         <p className="notice error" role="alert">
@@ -183,6 +211,7 @@ export function AllocationPicker({
         rowKey={(r) => r.IDTabla}
         rowLabel={(r) => r.NumeroComprobanteTexto}
         loading={loading}
+        selectionDisabled={saving}
         selectionMode="multiple"
         selectedKeys={Object.keys(selected)}
         onMultipleSelectionChange={choose}
@@ -229,6 +258,7 @@ export function AllocationPicker({
                     <span className="sr-only">{`Afectar ${r.NumeroComprobanteTexto}`}</span>
                   }
                   value={selected[r.IDTabla]!.Importe}
+                  disabled={saving}
                   onValueChange={(value) =>
                     setSelected((s) => ({
                       ...s,
@@ -244,22 +274,12 @@ export function AllocationPicker({
         page={page}
         total={total}
         limit={20}
-        loading={loading}
+        loading={loading || saving}
         onChange={setPage}
       />
       <p className="cash-total">
         Seleccionados: {Object.keys(selected).length} · Total:{" "}
-        {amount(
-          moneyText(
-            Object.values(selected).reduce((s, a) => {
-              try {
-                return s + moneyUnits(a.Importe);
-              } catch {
-                return s;
-              }
-            }, 0n),
-          ),
-        )}
+        {amount(moneyText(applied))}
       </p>
     </OffCanvas>
   );

@@ -83,6 +83,7 @@ export interface ValueDetail {
   Vencimiento?: string;
 }
 export interface AllocationDetail extends Allocation {
+  AplicacionAdelanto?: string;
   NumeroComprobanteTexto: string;
   ComprobanteDescripcion: string;
   ImporteOriginal: string;

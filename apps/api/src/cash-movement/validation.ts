@@ -34,6 +34,19 @@ const positive = amount.refine(
   (v) => /[1-9]/.test(v),
   "El importe debe ser mayor que cero.",
 );
+const allocations = z
+  .array(z.object({ CuentaCorriente: id, Importe: positive }).strict())
+  .max(100);
+const distinctDebts = (rows: z.infer<typeof allocations>) =>
+  new Set(rows.map((a) => a.CuentaCorriente)).size === rows.length;
+export const advanceApplication = z
+  .object({
+    Afectaciones: allocations.min(1).refine(distinctDebts, "No repitas documentos en las afectaciones."),
+  })
+  .strict();
+export const advanceCancellation = z
+  .object({ Motivo: z.string().trim().min(1, "Ingresá el motivo.").max(500) })
+  .strict();
 const number = z
   .string()
   .superRefine((v, c) => {
@@ -102,9 +115,7 @@ export const creation = z
     ImporteEfectivo: amount,
     ImporteACuenta: amount,
     Observacion: text,
-    Afectaciones: z
-      .array(z.object({ CuentaCorriente: id, Importe: positive }).strict())
-      .max(100),
+    Afectaciones: allocations,
     Valores: z
       .array(
         z.union([
@@ -131,9 +142,7 @@ export const creation = z
     }
   })
   .refine(
-    (v) =>
-      new Set(v.Afectaciones.map((a) => a.CuentaCorriente)).size ===
-      v.Afectaciones.length,
+    (v) => distinctDebts(v.Afectaciones),
     "No repitas documentos en las afectaciones.",
   )
   .refine(
@@ -166,6 +175,7 @@ export const pendingQuery = z
     ...listOrderFields,
     Cliente: code,
     Comprobante: code,
+    OrigenAdelanto: id.optional(),
     Excluir: z
       .string()
       .max(2000)

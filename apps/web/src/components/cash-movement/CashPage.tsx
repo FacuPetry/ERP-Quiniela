@@ -228,6 +228,12 @@ export function CashPage({
           canWrite={canWrite}
           onClose={() => setView(null)}
           onSaved={saved}
+          {...(!treasury ? {
+            onAdvanceChanged: (detail: CashDetail) => {
+              setView({ detail });
+              if (requested) setRevision((n) => n + 1);
+            },
+          } : {})}
           onExpired={expired}
           {...(canWrite ? { onCorrection: correct } : {})}
           onRelated={(id) => {

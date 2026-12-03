@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { RowDataPacket } from "mysql2/promise";
 import type {
+  AccountSummary,
   CashInput,
   CashDetail,
   CashOptions,
@@ -20,6 +21,7 @@ import { hashPassword } from "../../apps/api/src/auth/crypto.js";
 import { createAuthService } from "../../apps/api/src/auth/service.js";
 import { createAuthStore } from "../../apps/api/src/auth/store.js";
 import { createCashMovementStore } from "../../apps/api/src/cash-movement/store.js";
+import { createReportStore } from "../../apps/api/src/reports/store.js";
 import { createCurrentAccountStore } from "../../apps/api/src/current-account/store.js";
 
 test("Caja: anulación de jornada, reversión histórica y trazabilidad sin campos nuevos", async (t) => {
@@ -79,6 +81,7 @@ test("Caja: anulación de jornada, reversión histórica y trazabilidad sin camp
     auth: createAuthService(createAuthStore(pool)),
     cashMovement: createCashMovementStore(pool),
     currentAccount: createCurrentAccountStore(pool),
+    reports: createReportStore(pool),
   }).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(async () => {
@@ -244,6 +247,152 @@ test("Caja: anulación de jornada, reversión histórica y trazabilidad sin camp
     Tipo: "PROPIO" as const,
     BancoCuenta: "AN_BC",
     CuentaLibradora: null,
+  });
+
+  const advancePath = (d: CashDetail) =>
+    "caja-movimiento/" + d.registro.IDTabla + "/adelanto/afectaciones";
+  const applyAdvance = (d: CashDetail, target: string, amount: string, key = randomUUID()) =>
+    req(advancePath(d), "POST", { Afectaciones: [{ CuentaCorriente: target, Importe: amount }] }, undefined, key);
+  const undoAdvance = (d: CashDetail, id: string, key = randomUUID()) =>
+    req(advancePath(d) + "/" + id + "/anular", "POST", { Motivo: "Deshacer prueba" }, undefined, key);
+
+  for (const outgoing of [false, true]) {
+    await t.test(
+      `Adelanto ${outgoing ? "entregado" : "recibido"}: aplicaciones, reintentos y correcciones sin fondos nuevos`,
+      async () => {
+        const f = await fixture("100.00"),
+          voucher = outgoing ? "AN_P" : "AN_C",
+          debtVoucher = outgoing ? "AN_PR" : "AN_D";
+        const initialDebt = await debt(f, "20.00", debtVoucher);
+        const source = await create(f, {
+          Comprobante: voucher,
+          ImporteEfectivo: "40.00",
+          ImporteACuenta: "20.00",
+          Afectaciones: [{ CuentaCorriente: initialDebt, Importe: "20.00" }],
+        });
+        const target = await debt(f, "12.00", debtVoucher);
+        const other = await fixture();
+        const otherDebt = await debt(other, "10.00", debtVoucher);
+        const wrongAccount = await debt(f, "10.00", outgoing ? "AN_D" : "AN_PR");
+        const cashBefore = await balance(f);
+        assert.equal(cashBefore, outgoing ? "60.00" : "140.00");
+        const summary = () => req("informes/cuenta-corriente?Cliente=" + f.client)
+          .then((r) => good<AccountSummary>(r));
+        const saldo = outgoing ? "SaldoPagar" : "SaldoCobrar";
+        const documental = outgoing ? "PendientePagar" : "PendienteCobrar";
+        const credit = outgoing ? "CreditoSinAplicarPagar" : "CreditoSinAplicarCobrar";
+        const before = (await summary()).registros[0]!;
+        assert.equal(before[saldo], "-8.00");
+        assert.equal(before[documental], "12.00");
+        assert.equal(before[credit], "20.00");
+
+        const listing = await good<PendingList>(await req(
+          "caja-movimiento/pendientes?" + new URLSearchParams({
+            Cliente: other.client,
+            Comprobante: outgoing ? "AN_C" : "AN_P",
+            OrigenAdelanto: source.registro.IDTabla,
+          }),
+        ));
+        assert.deepEqual(listing.registros.map((r) => r.IDTabla), [target]);
+        assert.equal((await applyAdvance(source, otherDebt, "1")).status, 409);
+        assert.equal((await applyAdvance(source, wrongAccount, "1")).status, 409);
+        assert.equal((await applyAdvance(source, target, "21")).status, 409);
+        assert.equal((await applyAdvance(source, target, "0")).status, 400);
+        assert.equal((await req(advancePath(source), "POST", {
+          Afectaciones: [{ CuentaCorriente: target, Importe: "1" }],
+        }, undefined, randomUUID(), reader)).status, 403);
+
+        const key = randomUUID();
+        const race = await Promise.all([applyAdvance(source, target, "5", key), applyAdvance(source, target, "5", key)]);
+        const [first, retryResult] = await Promise.all(race.map((r) => good<CashDetail>(r)));
+        assert.deepEqual(first, retryResult);
+        assert.equal(first.registro.DisponibleACuenta, "15.00");
+        const repeated = await good<CashDetail>(await applyAdvance(source, target, "5"));
+        assert.equal(repeated.registro.DisponibleACuenta, "10.00");
+        const final = await good<CashDetail>(await applyAdvance(source, target, "2"));
+        assert.equal(final.registro.DisponibleACuenta, "8.00");
+        assert.equal((await pending(f, voucher)).registros.length, 0);
+        const after = (await summary()).registros[0]!;
+        assert.equal(after[saldo], before[saldo]);
+        assert.equal(after[documental], "0.00");
+        assert.equal(after[credit], "8.00");
+        assert.equal(await balance(f), cashBefore);
+        assert.equal(String((await rows("SELECT COUNT(*) AS n FROM CAJAMOVIMIENTO WHERE Cliente=?", [f.client]))[0]!.n), "1");
+        assert.equal(String((await rows("SELECT COUNT(*) AS n FROM CUENTACORRIENTE WHERE Cliente=? AND Naturaleza='CREDITO'", [f.client]))[0]!.n), "1");
+        assert.equal((await cancel(final, f)).status, 409);
+
+        const apps = final.afectaciones.flatMap((a) => a.AplicacionAdelanto ? [a.AplicacionAdelanto] : []);
+        assert.equal(new Set(apps).size, 3);
+        const undoKey = randomUUID();
+        const undone = await good<CashDetail>(await undoAdvance(final, apps[0]!, undoKey));
+        assert.deepEqual(await good<CashDetail>(await undoAdvance(final, apps[0]!, undoKey)), undone);
+        assert.equal(undone.registro.DisponibleACuenta, "13.00");
+        assert.equal((await pending(f, voucher)).registros[0]?.Pendiente, "5.00");
+        assert.equal((await undoAdvance(final, apps[0]!)).status, 409);
+        for (const app of apps.slice(1)) await good(await undoAdvance(final, app));
+        const refreshed = await get(source.registro.IDTabla);
+        assert.equal(refreshed.registro.DisponibleACuenta, "20.00");
+        assert.equal(refreshed.afectaciones.length, 1);
+        assert.equal(await balance(f), cashBefore);
+        assert.equal((await good<CashDetail>(await cancel(refreshed, f))).registro.Estado, "ANULADO");
+        assert.equal(await balance(f), "100.00");
+        assert.equal((await applyAdvance(source, target, "1")).status, 409);
+        assert.equal((await rows("SELECT AnuladoEn FROM CAJAMOVIMIENTOAFECTACION WHERE CajaMovimiento=? AND EsAplicacionAdelanto=1", [source.registro.IDTabla])).filter((r) => r.AnuladoEn).length, 3);
+      },
+    );
+  }
+
+  await t.test("Un lote de adelanto se registra completo y dos orígenes no exceden la misma deuda", async () => {
+    const f = await fixture();
+    const first = await create(f, { ImporteEfectivo: "10", ImporteACuenta: "10" });
+    const second = await create(f, { ImporteEfectivo: "10", ImporteACuenta: "10" });
+    const a = await debt(f, "10");
+    const b = await debt(f, "10");
+    const batch = (amount: string) => req(advancePath(first), "POST", {
+      Afectaciones: [
+        { CuentaCorriente: a, Importe: "5" },
+        { CuentaCorriente: b, Importe: amount },
+      ],
+    });
+    assert.equal((await batch("6")).status, 409);
+    assert.equal((await get(first.registro.IDTabla)).afectaciones.length, 0);
+    const applied = await good<CashDetail>(await batch("2"));
+    assert.equal(applied.registro.DisponibleACuenta, "3.00");
+    const responses = await Promise.all([applyAdvance(first, b, "3"), applyAdvance(second, b, "8")]);
+    assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
+    assert.equal(await balance(f), "20.00");
+    assert.equal((await pending(f)).registros.find((r) => r.IDTabla === a)?.Pendiente, "5.00");
+  });
+
+  await t.test("Adelanto de jornada cerrada: concurrencia, compensación y reversión posterior", async () => {
+    const f = await fixture("100.00");
+    const otherBox = await fixture("100.00");
+    const source = await create(f, { ImporteEfectivo: "20", ImporteACuenta: "20" });
+    await good(await req("caja-movimiento/cajas/" + f.box + "/cerrar", "POST", {
+      SaldoContado: "120.00", Observacion: null,
+    }));
+    const target = await debt(f, "30");
+    const secondTarget = await debt(f, "30");
+    const responses = await Promise.all([applyAdvance(source, target, "20"), applyAdvance(source, secondTarget, "20")]);
+    assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
+    const applied = await good<CashDetail>(responses.find((r) => r.ok)!);
+    assert.equal(applied.registro.DisponibleACuenta, "0.00");
+    assert.equal(await balance(otherBox), "100.00");
+    assert.equal((await reverse(applied, otherBox)).status, 409);
+    const selected = applied.afectaciones[0]!;
+    const remaining = await create({ ...f, box: otherBox.box }, {
+      ImporteEfectivo: "10.00",
+      Afectaciones: [{ CuentaCorriente: selected.CuentaCorriente, Importe: "10.00" }],
+    });
+    assert.equal(remaining.registro.ImporteTotal, "10.00");
+    assert.equal(await balance(otherBox), "110.00");
+    const undone = await good<CashDetail>(await undoAdvance(applied, selected.AplicacionAdelanto!));
+    await good(await reverse(undone, otherBox));
+    const reversed = await get(source.registro.IDTabla);
+    assert.equal(reversed.registro.Estado, "REVERTIDO");
+    assert.equal(reversed.registro.DisponibleACuenta, "0.00");
+    assert.equal(await balance(otherBox), "90.00");
+    assert.equal((await applyAdvance(source, target, "1")).status, 409);
   });
 
   await t.test(

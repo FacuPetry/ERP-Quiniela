@@ -26,7 +26,7 @@ async function inspect(c: Conn, id: string) {
       (SELECT DATE_FORMAT(MAX(x.Fecha),'%Y-%m-%d') FROM CHEQUEEVENTO x WHERE x.Cheque=ch.IDTabla) AS UltimaFecha,
       m.IDTabla AS Origen,m.Estado AS OrigenEstado,m.Sentido,m.CajaMovimientoOrigen,m.Cliente AS OrigenCliente,m.ImporteTotal,
       cc.IDTabla AS Credito,cc.Cliente,cl.Nombre AS ClienteNombre,cc.Cuenta,cc.Naturaleza,cc.Estado AS CreditoEstado,cc.Importe AS ImporteCredito,
-      COALESCE((SELECT SUM(a.Importe) FROM CAJAMOVIMIENTOAFECTACION a WHERE a.CajaMovimiento=m.IDTabla),0) AS Aplicado,
+      COALESCE((SELECT SUM(a.Importe) FROM CAJAMOVIMIENTOAFECTACION a WHERE a.CajaMovimiento=m.IDTabla AND a.AnuladoEn IS NULL),0) AS Aplicado,
       EXISTS(SELECT 1 FROM CAJAMOVIMIENTO r WHERE r.CajaMovimientoOrigen=m.IDTabla AND r.Estado='CONFIRMADO') AS Revertido
     FROM CHEQUE ch
     LEFT JOIN CHEQUEEVENTO e ON e.IDTabla=(SELECT MAX(x.IDTabla) FROM CHEQUEEVENTO x WHERE x.Cheque=ch.IDTabla)
