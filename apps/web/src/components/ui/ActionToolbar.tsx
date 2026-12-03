@@ -1,5 +1,6 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Icon, type IconName } from "../Icon";
+import { modalTransition } from "./modal-transition";
 
 export interface ToolbarAction {
   key: string;
@@ -27,11 +28,17 @@ function IconAction({
 }) {
   const id = useId();
   const [hint, setHint] = useState(false);
+  useEffect(() => {
+    const hideHint = () => setHint(false);
+    document.addEventListener(modalTransition, hideHint);
+    return () => document.removeEventListener(modalTransition, hideHint);
+  }, []);
   return (
     <span
       className="action-control"
       onMouseEnter={() => setHint(true)}
       onMouseLeave={() => setHint(false)}
+      onPointerDown={() => setHint(false)}
     >
       <button
         type="button"
@@ -40,8 +47,13 @@ function IconAction({
         aria-describedby={hint ? id : undefined}
         disabled={disabled}
         data-active={active || undefined}
-        onClick={onClick}
-        onFocus={() => setHint(true)}
+        onClick={() => {
+          setHint(false);
+          onClick();
+        }}
+        onFocus={(event) => {
+          if (event.currentTarget.matches(":focus-visible")) setHint(true);
+        }}
         onBlur={() => setHint(false)}
         onKeyDown={(event) => {
           if (event.key === "Escape") setHint(false);

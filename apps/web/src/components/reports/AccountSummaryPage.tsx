@@ -49,29 +49,6 @@ const columns: TableColumn<AccountSummaryRow>[] = [
     render: (r) => money(r.SaldoNeto),
   },
 ];
-const extraFields = [
-  ...columns.map((c) => ({ key: c.key, label: c.label, render: c.render })),
-  {
-    key: "PendienteCobrar",
-    label: "Pendiente documental de cobro",
-    render: (r: AccountSummaryRow) => money(r.PendienteCobrar),
-  },
-  {
-    key: "PendientePagar",
-    label: "Pendiente documental de pago",
-    render: (r: AccountSummaryRow) => money(r.PendientePagar),
-  },
-  {
-    key: "CreditoSinAplicarCobrar",
-    label: "Créditos sin aplicar de Cobrar",
-    render: (r: AccountSummaryRow) => money(r.CreditoSinAplicarCobrar),
-  },
-  {
-    key: "CreditoSinAplicarPagar",
-    label: "Créditos sin aplicar de Pagar",
-    render: (r: AccountSummaryRow) => money(r.CreditoSinAplicarPagar),
-  },
-];
 const balanceTypes = [
   { value: "TODOS", label: "Todos" },
   { value: "DEUDOR", label: "Deudor" },
@@ -117,10 +94,6 @@ export function AccountSummaryPage({ onExpired }: { onExpired: () => void }) {
       columns={columns}
       rowKey={(r) => r.Cliente}
       rowLabel={(r) => r.Cliente + " - " + r.ClienteNombre}
-      properties={{
-        title: "Propiedades · Listado de Cuenta corriente pendiente",
-        fields: extraFields,
-      }}
       totals={(data) => ({
         label: "Total general",
         labelKey: "ClienteNombre",
@@ -218,7 +191,7 @@ export function AccountSummaryPage({ onExpired }: { onExpired: () => void }) {
             Un saldo negativo en una cuenta representa un importe a favor. El
             neto es informativo y no compensa automáticamente apuestas con
             premios. Los anticipos y créditos sin aplicar ya reducen el saldo;
-            el pendiente documental se puede consultar en Propiedades.
+            el pendiente documental se consulta en Cuenta corriente.
           </p>
           <p>
             Este informe muestra la situación actual; no reconstruye saldos

@@ -11,7 +11,6 @@ import { amountFormat, formatAmount } from "../controls/amount-value";
 import { displayDate, displayDateTime } from "../controls/date-value";
 import { ReferenceSelect } from "../masters/ReferenceSelect";
 import type { TableColumn } from "../ui/DataTable";
-import type { PropertyField } from "../ui/RecordProperties";
 import { initialDateRange } from "../ui/filter-defaults";
 import { ReportView, type ReportQuery } from "./ReportView";
 
@@ -59,57 +58,6 @@ const columns: TableColumn<DailyCashRow>[] = [
     render: (r: DailyCashRow) => money(r[key]),
   })),
 ];
-const fields: PropertyField<DailyCashRow>[] = [
-  ...columns.map((c) => ({ key: c.key, label: c.label, render: c.render })),
-  { key: "Caja", label: "Código de caja", render: (r) => r.Caja },
-  {
-    key: "UsuarioAperturaNombre",
-    label: "Responsable de apertura",
-    render: (r) => r.UsuarioAperturaNombre,
-  },
-  {
-    key: "UsuarioCierreNombre",
-    label: "Responsable de cierre",
-    render: (r) => r.UsuarioCierreNombre,
-  },
-  ...(
-    [
-      ["IngresosComerciales", "Cobros/pagos: efectivo ingresado"],
-      ["EgresosComerciales", "Cobros/pagos: efectivo entregado"],
-      ["IngresosTesoreria", "Tesorería: efectivo ingresado"],
-      ["EgresosTesoreria", "Tesorería: efectivo retirado"],
-      ["IngresosOtrosMedios", "Otros medios ingresados (informativo)"],
-      ["EgresosOtrosMedios", "Otros medios entregados (informativo)"],
-      ["TeoricoCalculado", "Teórico según movimientos registrados"],
-    ] as const
-  ).map(([key, label]) => ({
-    key,
-    label,
-    render: (r: DailyCashRow) => money(r[key]),
-  })),
-  {
-    key: "CierreCoincide",
-    label: "Control del cierre guardado",
-    render: (r) =>
-      r.Estado === "ABIERTO"
-        ? "Jornada abierta"
-        : r.CierreCoincide == null
-          ? "Sin importe teórico guardado"
-          : r.CierreCoincide
-            ? "Coincide con los movimientos"
-            : "No coincide con los movimientos; se conserva el cierre guardado",
-  },
-  {
-    key: "Movimientos",
-    label: "Movimientos vigentes",
-    render: (r) => r.Movimientos,
-  },
-  {
-    key: "Observacion",
-    label: "Observación del cierre",
-    render: (r) => r.Observacion,
-  },
-];
 interface Filters {
   caja: string;
   estado: "TODOS" | "ABIERTO" | "CERRADO";
@@ -151,7 +99,6 @@ export function DailyCashPage({ onExpired }: { onExpired: () => void }) {
       columns={columns}
       rowKey={(r) => r.Clave}
       rowLabel={(r) => `${r.CajaNombre} · ${displayDateTime(r.AperturaEn)}`}
-      properties={{ title: "Propiedades · Jornada de caja", fields }}
       grouping={{
         key: (row) => row.Caja,
         subtotal: (data, key) => {
@@ -253,7 +200,7 @@ export function DailyCashPage({ onExpired }: { onExpired: () => void }) {
             subtotal. Ordenar una columna mantiene los grupos y ordena dentro de
             cada caja. El efectivo teórico es saldo inicial + ingresos − egresos
             de efectivo. Transferencias y cheques no aumentan el efectivo
-            físico; sus importes se consultan en Propiedades.
+            físico.
           </p>
           <p>
             Se excluyen los anulados. Un original revertido conserva su efecto

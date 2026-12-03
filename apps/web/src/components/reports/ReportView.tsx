@@ -14,7 +14,6 @@ import { ActionToolbar } from "../ui/ActionToolbar";
 import {
   DataTable,
   type TableColumn,
-  type TableProperties,
   type TableTotals,
   type BalancePlacement,
 } from "../ui/DataTable";
@@ -60,7 +59,6 @@ export function ReportView<T, F, R extends ReportResult<T>>({
   columns,
   rowKey,
   rowLabel,
-  properties,
   kpis,
   totals,
   openingBalance,
@@ -84,7 +82,6 @@ export function ReportView<T, F, R extends ReportResult<T>>({
   columns: readonly TableColumn<T>[];
   rowKey: (row: T) => string;
   rowLabel?: (row: T) => string;
-  properties?: TableProperties<T>;
   /** Opcional y sin indicadores predeterminados; solo usa una consulta aceptada. */
   kpis?: (data: R) => readonly ReportKpi[];
   totals?: (data: R) => TableTotals | readonly TableTotals[] | undefined;
@@ -104,7 +101,6 @@ export function ReportView<T, F, R extends ReportResult<T>>({
     [error, setError] = useState("");
   const [visible, setVisible] = useState(200);
   const showMore = useCallback(() => setVisible((n) => n + 200), []);
-  const [selected, setSelected] = useState<string | null>(null);
   const [sort, setSort] = useState<ListSort | null>(null);
   const exportRun = useRef(0);
   useEffect(
@@ -139,7 +135,6 @@ export function ReportView<T, F, R extends ReportResult<T>>({
     setPdf(null);
     setExportError("");
     setVisible(200);
-    setSelected(null);
     void load({
       filters,
       parameters: { continuo: "1" },
@@ -265,8 +260,6 @@ export function ReportView<T, F, R extends ReportResult<T>>({
           rowKey={rowKey}
           {...(rowLabel ? { rowLabel } : {})}
           loading={loading}
-          selectedKey={selected}
-          onSelectionChange={setSelected}
           sort={sort}
           onSortChange={setSort}
           onEndReached={
@@ -298,8 +291,8 @@ export function ReportView<T, F, R extends ReportResult<T>>({
               : undefined
           }
           showEmptyMessage={false}
-          properties={{ ...properties, onExpired }}
-          toolbar={(actions) => (
+          properties={false}
+          toolbar={() => (
             <div className="report-toolbar">
               <div>
                 <span className="sr-only">{caption}</span>
@@ -335,11 +328,10 @@ export function ReportView<T, F, R extends ReportResult<T>>({
                   },
                 ]}
                 refreshing={loading}
-                selected={actions.selected}
+                selected={false}
                 filtersActive={requested && filtersActive(filters)}
                 onFilter={() => setFiltering(true)}
                 onRefresh={refresh}
-                onProperties={actions.onProperties}
               />
             </div>
           )}

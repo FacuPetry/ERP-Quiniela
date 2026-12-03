@@ -3,10 +3,8 @@ import {
   listSortQuery,
   thirdPartyChequeStates,
   valueStateLabel,
-  valueEventLabel,
   type MasterRecord,
   type ThirdPartyChequeRow,
-  type ThirdPartyChequeEvent,
   type ThirdPartyChequeReport,
 } from "@erp/shared";
 import { apiRequest } from "../../services/http";
@@ -15,8 +13,7 @@ import { ReferenceSelect } from "../masters/ReferenceSelect";
 import { DatePicker, DropDown, TextBox } from "../controls";
 import { displayDate, displayDateTime } from "../controls/date-value";
 import { amountFormat, formatAmount } from "../controls/amount-value";
-import { DataTable, type TableColumn } from "../ui/DataTable";
-import { ActionToolbar } from "../ui/ActionToolbar";
+import type { TableColumn } from "../ui/DataTable";
 import { initialDateRange } from "../ui/filter-defaults";
 import { ReportView, type ReportQuery } from "./ReportView";
 
@@ -60,40 +57,6 @@ const columns: TableColumn<ThirdPartyChequeRow>[] = [
     align: "right",
     sort: "Importe",
     render: (r) => money(r.Importe),
-  },
-];
-const eventColumns: TableColumn<ThirdPartyChequeEvent>[] = [
-  { key: "Tipo", label: "Evento", render: (r) => valueEventLabel(r.Tipo) },
-  { key: "Fecha", label: "Fecha", render: (r) => displayDate(r.Fecha) },
-  { key: "Operacion", label: "Operación", render: (r) => r.Operacion },
-  {
-    key: "EstadoOperacion",
-    label: "Estado de operación",
-    render: (r) =>
-      r.EstadoOperacion ? valueStateLabel(r.EstadoOperacion) : null,
-  },
-  {
-    key: "CuentaNombre",
-    label: "Cuenta bancaria",
-    render: (r) => r.CuentaNombre,
-  },
-  { key: "UsuarioNombre", label: "Usuario", render: (r) => r.UsuarioNombre },
-  { key: "Observacion", label: "Observación", render: (r) => r.Observacion },
-  {
-    key: "SentidoBancario",
-    label: "Sentido bancario",
-    render: (r) =>
-      r.SentidoBancario === "INGRESO"
-        ? "Ingreso"
-        : r.SentidoBancario === "EGRESO"
-          ? "Egreso"
-          : null,
-  },
-  {
-    key: "ImporteBancario",
-    label: "Importe bancario",
-    align: "right",
-    render: (r) => (r.ImporteBancario ? money(r.ImporteBancario) : null),
   },
 ];
 interface Filters {
@@ -152,70 +115,6 @@ export function ThirdPartyChequesPage({
       columns={columns}
       rowKey={(r) => r.Clave}
       rowLabel={(r) => `${r.BancoNombre} · ${r.Numero}`}
-      properties={{
-        title: "Propiedades · Cheque de terceros",
-        loadRecord: (row, signal) =>
-          apiRequest<ThirdPartyChequeRow>(
-            "/informes/cheques/terceros/" + encodeURIComponent(row.Clave),
-            { signal },
-          ),
-        fields: [
-          ...columns.map((c) => ({
-            key: c.key,
-            label: c.label,
-            render: c.render,
-          })),
-          { key: "librador", label: "Librador", render: (r) => r.Librador },
-          {
-            key: "cuenta",
-            label: "Cuenta libradora",
-            render: (r) => r.CuentaLibradora,
-          },
-          {
-            key: "destino",
-            label: "Cuenta de depósito",
-            render: (r) => r.CuentaNombre,
-          },
-          {
-            key: "cliente",
-            label: "Código de cliente",
-            render: (r) => r.Cliente,
-          },
-          {
-            key: "origen",
-            label: "Operación de recepción",
-            render: (r) => r.Operacion,
-          },
-          {
-            key: "historial",
-            label: "Historial vigente",
-            render: (r) => (
-              <DataTable
-                caption="Eventos vigentes del cheque"
-                loading={false}
-                rows={r.Historial ?? []}
-                columns={eventColumns}
-                rowKey={(e) => e.Clave}
-                showEmptyMessage={false}
-                properties={{ title: "Propiedades · Evento de cheque" }}
-                toolbar={(actions) => (
-                  <div className="master-toolbar">
-                    <h3>Eventos</h3>
-                    <ActionToolbar
-                      labels={{}}
-                      busy={false}
-                      filtersActive={false}
-                      readOnly
-                      selected={actions.selected}
-                      onProperties={actions.onProperties}
-                    />
-                  </div>
-                )}
-              />
-            ),
-          },
-        ],
-      }}
       grouping={{
         key: (r) => r.Estado,
         subtotal: (data, state) => {
@@ -342,9 +241,8 @@ export function ThirdPartyChequesPage({
             recepciones anuladas.
           </p>
           <p>
-            Propiedades muestra eventos vinculados a operaciones vigentes; se
-            omiten operaciones anuladas del informe. La trazabilidad completa de
-            correcciones se conserva en Valores. Esta consulta no reconstruye
+            El historial de eventos y correcciones se consulta en Valores.
+            Se omiten operaciones anuladas del informe. Esta consulta no reconstruye
             estados a una fecha de corte.
           </p>
           {data && (

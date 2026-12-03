@@ -1,4 +1,3 @@
-import { valueStateLabel } from "@erp/shared";
 import type {
   AccountLedger,
   AccountLedgerRow,
@@ -25,8 +24,6 @@ const state = (r: AccountLedgerRow) =>
       : r.EsReverso
         ? "Confirmado · Reversión"
         : "Confirmado";
-const account = (r: AccountLedgerRow) =>
-  r.Cuenta === "COBRAR" ? "Cobrar" : "Pagar";
 const columns: TableColumn<AccountLedgerRow>[] = [
   {
     key: "FechaOrigen",
@@ -72,79 +69,6 @@ const columns: TableColumn<AccountLedgerRow>[] = [
     render: (r) => money(r.SaldoAcumulado),
   },
 ];
-const fields = [
-  ...columns.map((c) => ({ key: c.key, label: c.label, render: c.render })),
-  { key: "Cuenta", label: "Cuenta", render: account },
-  {
-    key: "Naturaleza",
-    label: "Naturaleza registrada",
-    render: (r: AccountLedgerRow) =>
-      r.Naturaleza === "DEUDA" ? "Deuda" : "Crédito",
-  },
-  {
-    key: "ImporteOriginal",
-    label: "Importe original",
-    render: (r: AccountLedgerRow) => money(r.ImporteOriginal),
-  },
-  {
-    key: "SaldoCobrar",
-    label: "Saldo por cobrar acumulado",
-    render: (r: AccountLedgerRow) => money(r.SaldoCobrar),
-  },
-  {
-    key: "SaldoPagar",
-    label: "Saldo por pagar acumulado",
-    render: (r: AccountLedgerRow) => money(r.SaldoPagar),
-  },
-  {
-    key: "Operacion",
-    label: "Operación relacionada",
-    render: (r: AccountLedgerRow) => r.Operacion,
-  },
-  {
-    key: "Original",
-    label: "Movimiento original",
-    render: (r: AccountLedgerRow) => r.Original,
-  },
-  {
-    key: "Reversion",
-    label: "Contrapartida de reversión",
-    render: (r: AccountLedgerRow) => r.Reversion,
-  },
-  {
-    key: "AnuladoEn",
-    label: "Anulado el",
-    render: (r: AccountLedgerRow) =>
-      r.AnuladoEn ? displayDateTime(r.AnuladoEn) : null,
-  },
-  {
-    key: "MotivoAnulacion",
-    label: "Motivo de anulación",
-    render: (r: AccountLedgerRow) => r.MotivoAnulacion,
-  },
-  {
-    key: "Afectaciones",
-    label: "Afectaciones relacionadas (informativas)",
-    render: (r: AccountLedgerRow) =>
-      r.Afectaciones.length
-        ? r.Afectaciones.map(
-            (a) =>
-              `${displayDate(a.Fecha)} · ${a.Operacion} → ${a.Documento}: ${money(a.Importe)} · ${a.Vigente ? "Aplicación vigente" : "Sin efecto por anulación"}${a.Estado === "REVERTIDO" ? " (original con contrapartida)" : ""}`,
-          ).join("\n")
-        : "Sin afectaciones relacionadas",
-  },
-  {
-    key: "Valores",
-    label: "Valores de las operaciones relacionadas (informativos)",
-    render: (r: AccountLedgerRow) =>
-      r.Valores.length
-        ? r.Valores.map(
-            (v) =>
-              `${v.Operacion} · ${v.Tipo === "TRANSFERENCIA" ? "Transferencia" : v.Tipo === "PROPIO" ? "Cheque propio" : "Cheque de terceros"} ${v.Numero} · ${v.CuentaNombre ?? v.BancoNombre} · ${money(v.Importe)} · ${valueStateLabel(v.Estado)}`,
-          ).join("\n")
-        : "Sin cheques ni transferencias relacionados",
-  },
-];
 interface Filters {
   client: MasterRecord | null;
   text: string;
@@ -187,7 +111,6 @@ export function AccountLedgerPage({ onExpired }: { onExpired: () => void }) {
       rowLabel={(r) =>
         r.ComprobanteDescripcion + " " + r.NumeroComprobanteTexto
       }
-      properties={{ title: "Propiedades · Movimiento del mayor", fields }}
       kpis={(data) => [
         {
           key: "Debito",
@@ -317,9 +240,8 @@ export function AccountLedgerPage({ onExpired }: { onExpired: () => void }) {
             movimientos.
           </p>
           <p>
-            Afectaciones y valores se consultan desde Propiedades y no vuelven a
-            sumarse. Los importes de los valores corresponden al medio completo
-            de su operación, no a una porción de cada afectación.
+            Las afectaciones vinculan documentos. Su importe no vuelve a
+            sumarse en el mayor.
           </p>
           {data && (
             <p>
